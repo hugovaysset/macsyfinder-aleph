@@ -49,6 +49,11 @@ All aleph parsing lives in one module, `macsypy/aleph.py` (single source of
 truth). Tests: `tests/test_aleph.py`. Upstream gembase / ordered_replicon /
 unordered behaviour is unchanged.
 
+**The aleph scheme will evolve.** Almost every change is a one- or two-line edit
+inside `macsypy/aleph.py` — see **[`docs/ALEPH_MAINTENANCE.md`](docs/ALEPH_MAINTENANCE.md)**
+for the exact change→edit decision table, the `aleph.py` public-API contract, and
+the test/verify checklist.
+
 ---
 
 

@@ -62,6 +62,30 @@ class TestAlephParsing(MacsyTest):
         self.assertEqual(aleph.feature_idx(ACC_THE), 20)
         self.assertEqual(aleph.feature_idx(ACC_ESCO + "@58-369"), 50)
 
+    def test_seq_name(self):
+        self.assertEqual(aleph.seq_name(ACC_ESCO), "p.001.i_00050")
+        self.assertEqual(aleph.seq_name(ACC_ESCO + "@58-369"), "p.001.i_00050")
+
+    def test_public_api_contract(self):
+        # names / attributes the rest of the fork imports (see docs/ALEPH_MAINTENANCE.md)
+        for attr in ("SEP_HIERARCHY", "SEP_REGION", "ACC_RE", "N_FEATURE_LEVELS",
+                     "GOLDEN_ACCESSION", "is_aleph_id", "replicon_name", "seq_name",
+                     "feature_idx", "looks_like_aleph"):
+            self.assertTrue(hasattr(aleph, attr), f"aleph.{attr} is part of the public API")
+
+    def test_golden_accession_roundtrips(self):
+        g = aleph.GOLDEN_ACCESSION
+        self.assertTrue(aleph.is_aleph_id(g))
+        # replicon (all but last N_FEATURE_LEVELS) + seq_name recompose the whole id
+        self.assertEqual(g,
+                         aleph.replicon_name(g) + aleph.SEP_HIERARCHY + aleph.seq_name(g))
+
+    def test_replicon_excludes_exactly_n_feature_levels(self):
+        # replicon_name must drop precisely N_FEATURE_LEVELS trailing '~'-levels
+        n_total = aleph.GOLDEN_ACCESSION.count(aleph.SEP_HIERARCHY) + 1
+        n_rep = aleph.replicon_name(aleph.GOLDEN_ACCESSION).count(aleph.SEP_HIERARCHY) + 1
+        self.assertEqual(n_rep, n_total - aleph.N_FEATURE_LEVELS)
+
 
 def _write_fasta(path, accessions_lengths):
     """write a mini protein fasta with the given [(acc, length), ...]"""

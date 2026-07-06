@@ -447,12 +447,12 @@ class RepliconDB:
         for seq_id, seq_length, _rank in self._idx:
             rep = aleph.replicon_name(seq_id)
             pos = aleph.feature_idx(seq_id)
-            seq_name = seq_id.rsplit(aleph.SEP_HIERARCHY, 1)[-1]
+            name = aleph.seq_name(seq_id)
             entry = acc.get(rep)
             if entry is None:
-                acc[rep] = {'genes': [(seq_name, seq_length)], 'min': pos, 'max': pos}
+                acc[rep] = {'genes': [(name, seq_length)], 'min': pos, 'max': pos}
             else:
-                entry['genes'].append((seq_name, seq_length))
+                entry['genes'].append((name, seq_length))
                 if pos < entry['min']:
                     entry['min'] = pos
                 if pos > entry['max']:

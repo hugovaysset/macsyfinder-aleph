@@ -61,6 +61,19 @@ ACC_RE = re.compile(
     r'(?:@(?P<region_start>\d+)-(?P<region_end>\d+))?$'
 )
 
+# Number of trailing ``~``-hierarchy levels that carry *per-feature* (per-protein)
+# information and are therefore EXCLUDED from the replicon (contig) identity.
+# Today the scheme has 5 levels (db ~ taxonomy ~ assembly ~ replicon ~ feature)
+# and only the last one is per-feature, so this is 1 and the replicon is "all but
+# the last level". If a future scheme adds another trailing per-feature level,
+# bump this constant — :func:`replicon_name` / :func:`seq_name` follow it and no
+# other module needs touching. See docs/ALEPH_MAINTENANCE.md.
+N_FEATURE_LEVELS = 1
+
+# A canonical, currently-valid accession. Tests and the maintenance doc reference
+# it; update it in lock-step with ACC_RE when the scheme changes.
+GOLDEN_ACCESSION = "GTDB~B.act.KUBU001~GCF_043575855.C~001.c~p.001.i_00050"
+
 
 def is_aleph_id(seq_id: str) -> bool:
     """
@@ -74,10 +87,11 @@ def replicon_name(seq_id: str) -> str:
     """
     Derive the replicon (contig) an aleph protein belongs to.
 
-    The replicon is the first four ``~``-levels
-    (``db~taxonomy~assembly~replicon``); the trailing feature level
-    (``biotype.isoform.completeness_featureidx``) and any ``@start-end`` region
-    suffix are dropped.
+    The replicon is every ``~``-level except the last :data:`N_FEATURE_LEVELS`
+    (the per-feature tail, ``biotype.isoform.completeness_featureidx``); any
+    ``@start-end`` region suffix is dropped first. With the current scheme
+    (``N_FEATURE_LEVELS == 1``) this is the first four levels
+    ``db~taxonomy~assembly~replicon``.
 
     Parsing is *structural* (split on ``@`` then ``~``), not regex-based, so it is
     robust to id variants — but callers gate on :func:`is_aleph_id` / db_type.
@@ -86,7 +100,26 @@ def replicon_name(seq_id: str) -> str:
     :return: the replicon name
     """
     core = seq_id.split(SEP_REGION, 1)[0]
-    return core.rsplit(SEP_HIERARCHY, 1)[0]
+    levels = core.split(SEP_HIERARCHY)
+    return SEP_HIERARCHY.join(levels[:-N_FEATURE_LEVELS])
+
+
+def seq_name(seq_id: str) -> str:
+    """
+    The per-protein "seq-name": the trailing :data:`N_FEATURE_LEVELS` (feature)
+    hierarchy level(s), e.g. ``p.001.i_00050`` for ``...~001.c~p.001.i_00050``.
+    Any ``@start-end`` region suffix is stripped.
+
+    This is the aleph analogue of the gembase seq-name; it is stored (with the
+    length) in :class:`macsypy.database.RepliconInfo`'s ``genes`` list. Kept here
+    so no other module has to know where the level boundary is.
+
+    :param seq_id: an aleph sequence identifier
+    :return: the trailing feature-level string
+    """
+    core = seq_id.split(SEP_REGION, 1)[0]
+    levels = core.split(SEP_HIERARCHY)
+    return SEP_HIERARCHY.join(levels[-N_FEATURE_LEVELS:])
 
 
 def feature_idx(seq_id: str) -> int:
