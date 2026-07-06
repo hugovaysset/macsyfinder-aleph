@@ -34,7 +34,7 @@ import shutil
 import os.path
 import math
 
-from .report import GembaseHMMReport, GeneralHMMReport, OrderedHMMReport
+from .report import GembaseHMMReport, GeneralHMMReport, OrderedHMMReport, AlephHMMReport
 from .utils import threads_available
 from .database import Indexes
 from .config import Config
@@ -130,6 +130,8 @@ def search_genes(genes: list[ModelGene], cfg: Config) -> list[HMMReport]:
         db_type = cfg.db_type()
         if db_type == 'gembase':
             report = GembaseHMMReport(gene, hmm_new_path, cfg)
+        elif db_type == 'aleph':
+            report = AlephHMMReport(gene, hmm_new_path, cfg)
         elif db_type == 'ordered_replicon':
             report = OrderedHMMReport(gene, hmm_new_path, cfg)
         else:

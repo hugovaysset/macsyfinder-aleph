@@ -32,7 +32,7 @@ import logging
 from subprocess import Popen
 from threading import Lock
 
-from .report import GembaseHMMReport, GeneralHMMReport, OrderedHMMReport, HMMReport
+from .report import GembaseHMMReport, GeneralHMMReport, OrderedHMMReport, AlephHMMReport, HMMReport
 from .error import MacsypyError
 from .utils import open_compressed
 
@@ -222,6 +222,8 @@ class Profile:
             db_type = self.cfg.db_type()
             if db_type == 'gembase':
                 report = GembaseHMMReport(self.gene, output_path, self.cfg)
+            elif db_type == 'aleph':
+                report = AlephHMMReport(self.gene, output_path, self.cfg)
             elif db_type == 'ordered_replicon':
                 report = OrderedHMMReport(self.gene, output_path, self.cfg)
             else:

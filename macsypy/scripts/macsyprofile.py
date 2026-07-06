@@ -33,6 +33,7 @@ import typing
 import colorlog
 
 import macsypy
+from macsypy import aleph
 from macsypy.config import MacsyDefaults, Config
 from macsypy.database import Indexes
 from macsypy.hit import get_best_hits, CoreHit
@@ -186,9 +187,11 @@ class HmmProfile:
         """
         idx = Indexes(self.cfg)
         idx.build()
+        aleph_db = self.cfg.db_type() == 'aleph'
         for seqid, length, rank in idx:
             if seqid in db:
-                db[seqid] = (length, rank)
+                # aleph: on-contig position is the accession feature_idx, not the fasta rank
+                db[seqid] = (length, aleph.feature_idx(seqid) if aleph_db else rank)
 
 
     def _get_replicon_name(self, hit_id: str) -> str:
@@ -196,6 +199,8 @@ class HmmProfile:
         if db_type == 'gembase':
             *replicon_name, seq_name = hit_id.split('_')
             replicon_name = "_".join(replicon_name)
+        elif db_type == 'aleph':
+            replicon_name = aleph.replicon_name(hit_id)
         else:
             replicon_name = get_replicon_names(self.cfg.sequence_db(), db_type)[0]
         return replicon_name

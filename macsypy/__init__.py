@@ -33,7 +33,7 @@ import subprocess
 from typing import Literal
 
 
-__version__ = '2.1.4'
+__version__ = '2.1.4+aleph.1'
 
 
 __citation__ = """Néron, Bertrand; Denise, Rémi; Coluzzi, Charles; Touchon, Marie; Rocha, Eduardo P.C.; Abby, Sophie S.

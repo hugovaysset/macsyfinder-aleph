@@ -16,6 +16,41 @@
 
 MacSyFinder - Detection of macromolecular systems in protein datasets using systems modelling and similarity search.
 
+---
+
+## Lab fork: `aleph` accession scheme (`2.1.4+aleph.1`)
+
+This is a fork of upstream MacSyFinder **2.1.4** that adds native support for the
+lab in-house **aleph v2.4** accession scheme, so MacSyFinder — and tools built on
+it (e.g. DefenseFinder) — run directly on aleph `proteins.faa` with no id
+remapping.
+
+An aleph accession is five `~`-separated levels, e.g.
+
+```
+GTDB~B.act.KUBU001~GCF_043575855.C~001.c~p.001.i_00050
+```
+
+Gembase assumes `<replicon>_<seqid>` and splits on the last `_`, which mis-parses
+an aleph id (it uses `~` between levels and carries several `_`). This fork adds a
+new **`--db-type aleph`** where:
+
+- the **replicon (contig)** is the first four `~`-levels
+  (`GTDB~B.act.KUBU001~GCF_043575855.C~001.c`) — the trailing
+  `biotype.isoform.completeness_featureidx` level is ignored for grouping;
+- a protein's **on-contig position** is its `feature_idx` (`00050`), parsed from
+  the accession, so results do **not** depend on the fasta being sorted.
+
+`--db-type aleph` can be given explicitly, or MacSyFinder **autodetects** the
+scheme when the sequence-db headers match the aleph regex (a real schema check,
+not the bare presence of `~`, so genuine gembase input is never mis-detected).
+
+All aleph parsing lives in one module, `macsypy/aleph.py` (single source of
+truth). Tests: `tests/test_aleph.py`. Upstream gembase / ordered_replicon /
+unordered behaviour is unchanged.
+
+---
+
 
 
 ## Citations

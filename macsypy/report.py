@@ -36,6 +36,7 @@ from typing import Iterator
 from .database import Indexes
 from .hit import CoreHit
 from .error import MacsypyError
+from . import aleph
 
 from .gene import CoreGene
 from .config import Config
@@ -304,3 +305,30 @@ class GembaseHMMReport(HMMReport):
     def _get_replicon_name(self, hit_id: str) -> str:
         replicon_name = "_".join(hit_id.split('_')[:-1])
         return replicon_name
+
+
+class AlephHMMReport(HMMReport):
+    """
+    Handle HMM report. Extract a synthetic report from the raw hmmer output.
+    Dedicated to the lab in-house **aleph** accession scheme.
+
+    The replicon (contig) is the first four ``~``-levels of the accession
+    (:func:`macsypy.aleph.replicon_name`) and a hit's position on the contig is
+    its ``feature_idx`` (:func:`macsypy.aleph.feature_idx`) rather than its rank
+    in the input fasta — so results do not depend on the fasta being sorted.
+    """
+
+    def _get_replicon_name(self, hit_id: str) -> str:
+        return aleph.replicon_name(hit_id)
+
+    def _fill_my_db(self, db: dict[str: tuple[int, int]]) -> None:
+        """
+        Like :meth:`HMMReport._fill_my_db` but stores the on-contig
+        ``feature_idx`` as the hit position instead of the fasta rank.
+
+        :param db: the database containing all sequence id of the hits.
+        """
+        idx = Indexes(self.cfg)
+        for seqid, length, _rank in idx:
+            if seqid in db:
+                db[seqid] = (int(length), aleph.feature_idx(seqid))

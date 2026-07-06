@@ -40,7 +40,7 @@ Module to manage both default values and configuration needed by macsyfinder
 
 _log = logging.getLogger(__name__)
 
-DBType: TypeAlias = Literal['gembase', 'ordered_replicon', 'unordered']
+DBType: TypeAlias = Literal['gembase', 'ordered_replicon', 'unordered', 'aleph']
 Topology: TypeAlias = Literal['linear', 'circular']
 
 
@@ -487,10 +487,10 @@ class Config:
         set value for 'db_type' option
 
         :param value: the value for db_type, allowed values are :
-                          'ordered_replicon', 'gembase', 'unordered'
+                          'ordered_replicon', 'gembase', 'unordered', 'aleph'
         :raise ValueError: if value is not allowed
         """
-        auth_values = ('ordered_replicon', 'gembase', 'unordered')
+        auth_values = ('ordered_replicon', 'gembase', 'unordered', 'aleph')
         if value in auth_values:
             self._options['db_type'] = value
         else:

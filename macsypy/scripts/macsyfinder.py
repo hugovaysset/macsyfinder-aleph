@@ -50,6 +50,7 @@ from macsypy.registries import ModelRegistry, scan_models_dir, DefinitionLocatio
 from macsypy.definition_parser import DefinitionParser
 from macsypy.search_genes import search_genes
 from macsypy.database import Indexes, RepliconDB
+from macsypy import aleph
 from macsypy.error import OptionError, Timeout, EmptyFileError
 from macsypy import cluster
 from macsypy.hit import get_best_hits, HitWeight, MultiSystem, LonerMultiSystem, \
@@ -185,13 +186,17 @@ If the name 'all' is in the list of models, all models from the family will be s
 """)
 
     genome_options.add_argument("--db-type",
-                                choices=['ordered_replicon', 'gembase', 'unordered'],
+                                choices=['ordered_replicon', 'gembase', 'unordered', 'aleph'],
                                 default=None,
                                 help='''The type of dataset to deal with.
 "unordered" corresponds to a non-assembled genome or set of unassembled genes,
 "ordered_replicon" to an assembled genome,
 "gembase" to a set of replicons where sequence identifiers
 	follow this convention: ">RepliconName_SequenceID".
+"aleph" to a set of replicons whose identifiers follow the lab in-house aleph
+	v2.4 accession scheme (~-separated; replicon = first four levels, on-contig
+	position = feature_idx). Autodetected from headers when --db-type is gembase
+	or unset.
 (required unless --previous-run is set)
 ''')
 
@@ -581,7 +586,7 @@ def search_systems(config: Config,
 
         models_to_detect = sorted(models_to_detect, key=attrgetter('name'))
         db_type = config.db_type()
-        if db_type in ('ordered_replicon', 'gembase'):
+        if db_type in ('ordered_replicon', 'gembase', 'aleph'):
             systems, rejected_candidates = _search_in_ordered_replicon(hits_by_replicon, models_to_detect,
                                                                                        config, logger)
             return systems, rejected_candidates
@@ -1194,6 +1199,18 @@ def main(args: list[str] | None = None,
     _log.info(get_version_message())
     _log.info(f"command used: {' '.join(sys.argv)}")
 
+    ##########################################################
+    # autodetect the lab in-house 'aleph' accession scheme   #
+    # (headers matching the aleph ACC_RE -> switch db_type). #
+    # Explicit --db-type aleph short-circuits. A real schema #
+    # check keeps genuine gembase input from being upgraded. #
+    ##########################################################
+    if config.db_type() not in (None, 'aleph') and config.sequence_db():
+        if aleph.looks_like_aleph(config.sequence_db()):
+            logger.warning(f"Sequence-db headers match the aleph accession scheme; "
+                           f"overriding db_type '{config.db_type()}' -> 'aleph'.")
+            config._set_db_type('aleph')
+
     ########################################
     # compute which model I have to search #
     ########################################
@@ -1222,7 +1239,7 @@ def main(args: list[str] | None = None,
     track_multi_systems_hit = HitSystemTracker(all_systems)
     skipped_replicons = []
 
-    if config.db_type() in ('gembase', 'ordered_replicon'):
+    if config.db_type() in ('gembase', 'ordered_replicon', 'aleph'):
         #############################
         # Ordered/Gembase replicons #
         #############################

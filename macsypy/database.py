@@ -32,6 +32,7 @@ import logging
 
 from .error import MacsypyError, EmptyFileError
 from .utils import open_compressed
+from . import aleph
 
 
 from typing import TextIO, Iterator, Literal, TypeAlias, Any
@@ -292,7 +293,7 @@ class RepliconDB:
             This class can be instanced only if the db_type is 'gembase' or 'ordered_replicon'
         """
         self.cfg = cfg
-        assert self.cfg.db_type() in ('gembase', 'ordered_replicon')
+        assert self.cfg.db_type() in ('gembase', 'ordered_replicon', 'aleph')
         self._idx = Indexes(self.cfg)
         self.topology_file = self.cfg.topology_file()
         self._DB = {}
@@ -302,6 +303,8 @@ class RepliconDB:
             topo_dict = {}
         if self.cfg.db_type() == 'gembase':
             self._fill_gembase_min_max(topo_dict, default_topology=self.cfg.replicon_topology())
+        elif self.cfg.db_type() == 'aleph':
+            self._fill_aleph_min_max(topo_dict, default_topology=self.cfg.replicon_topology())
         else:
             self._ordered_replicon_name = os.path.splitext(os.path.basename(self.cfg.sequence_db()))[0]
             self._fill_ordered_min_max(self.cfg.replicon_topology())
@@ -419,6 +422,44 @@ class RepliconDB:
                 self._DB[replicon_name] = RepliconInfo(topology[replicon_name], _min, _max, genes)
             else:
                 self._DB[replicon_name] = RepliconInfo(default_topology, _min, _max, genes)
+
+
+    def _fill_aleph_min_max(self, topology: dict[str: Topology], default_topology: Topology) -> None:
+        """
+        For each replicon of an **aleph** dataset, fill the internal dictionary
+        with a :class:`RepliconInfo`.
+
+        The aleph accession scheme joins hierarchy levels with ``~``; the replicon
+        (contig) is the first four levels (:func:`macsypy.aleph.replicon_name`) and
+        a protein's on-contig ordinal is its ``feature_idx``
+        (:func:`macsypy.aleph.feature_idx`). ``min``/``max`` are the feature-idx
+        extremes of the replicon (used by the circular-topology wrap distance in
+        :func:`macsypy.cluster._colocates`).
+
+        Unlike the gembase filler this does **not** use ``groupby`` and therefore
+        makes no assumption that the input fasta is sorted / contiguous: position
+        comes from the accession, not the file order.
+
+        :param topology: per-replicon topologies (from ``--topology-file``)
+        :param default_topology: the topology from ``config.replicon_topology``
+        """
+        acc = {}  # replicon_name -> {'genes': [...], 'min': int, 'max': int}
+        for seq_id, seq_length, _rank in self._idx:
+            rep = aleph.replicon_name(seq_id)
+            pos = aleph.feature_idx(seq_id)
+            seq_name = seq_id.rsplit(aleph.SEP_HIERARCHY, 1)[-1]
+            entry = acc.get(rep)
+            if entry is None:
+                acc[rep] = {'genes': [(seq_name, seq_length)], 'min': pos, 'max': pos}
+            else:
+                entry['genes'].append((seq_name, seq_length))
+                if pos < entry['min']:
+                    entry['min'] = pos
+                if pos > entry['max']:
+                    entry['max'] = pos
+        for replicon_name, entry in acc.items():
+            topo = topology.get(replicon_name, default_topology)
+            self._DB[replicon_name] = RepliconInfo(topo, entry['min'], entry['max'], entry['genes'])
 
 
     def __contains__(self, replicon_name: str) -> bool:

@@ -34,6 +34,7 @@ from itertools import groupby
 
 from .registries import DefinitionLocation, ModelRegistry
 from .error import MacsypyError
+from . import aleph
 
 
 def get_def_to_detect(models: list[tuple[str, tuple[str]]],
@@ -63,10 +64,32 @@ def get_def_to_detect(models: list[tuple[str, tuple[str]]],
 def get_replicon_names(genome_path, db_type) -> list[str]:
     if db_type == 'gembase':
         return _get_gembase_replicon_names(genome_path)
+    elif db_type == 'aleph':
+        return _get_aleph_replicon_names(genome_path)
     elif db_type in ('ordered_replicon', 'unordered'):
         return [os.path.splitext(os.path.basename(genome_path))[0]]
     else:
         raise MacsypyError(f"Invalid genome type: {db_type}")
+
+
+def _get_aleph_replicon_names(genome_path: str) -> list[str]:
+    """
+    parse an **aleph** fasta and return the ordered list of unique replicon
+    identifiers (the first four ``~``-levels of each accession).
+
+    Unlike the gembase variant this does not use ``groupby``: aleph position comes
+    from the accession, so the fasta is not assumed sorted / contiguous.
+
+    :param genome_path: path to a fasta whose headers are aleph accessions
+    :return: the list of replicon identifiers (first occurrence order)
+    """
+    replicons = dict()  # ordered set
+    with open(genome_path, 'r') as fh:
+        for line in fh:
+            if line.startswith('>'):
+                seq_id = line.split()[0][1:]
+                replicons[aleph.replicon_name(seq_id)] = None
+    return list(replicons)
 
 
 def _get_gembase_replicon_names(genome_path: str) -> list[str]:
