@@ -26,14 +26,39 @@ import sys
 import os.path
 import argparse
 import typing
-from itertools import groupby
 
 import colorlog
 from collections import OrderedDict
 
 
 import macsypy
+from macsypy import aleph
 from macsypy.config import MacsyDefaults
+
+# main() re-binds it (after init_logger) but the module-level default lets the
+# functions below be used as a library, without going through main()
+_log = colorlog.getLogger('macsypy.split')
+
+
+def gembase_replicon_name(seq_id: str) -> str:
+    """
+    in gembase the identifier of fasta sequence follows the following schema:
+    <replicon-name>_<seq-name> with eventually '_' inside the <replicon_name>
+    but not in the <seq-name>.
+    so this allows to group sequences belonging to the same replicon.
+
+    :param seq_id: a gembase sequence identifier
+    :return: the replicon name
+    """
+    return "_".join(seq_id.split('_')[: -1])
+
+
+#: how to derive a replicon name from a sequence id, per db_type. An aleph
+#: accession must NOT be split on '_' — in aleph v2.5 the last '_' sits inside
+#: the assembly accession, so the gembase rule would return `GTDB~B~GCF` for
+#: `GTDB~B~GCF_043575855~001~00050`, merging every GCF_* genome into one file.
+REPLICON_NAME = {'gembase': gembase_replicon_name,
+                 'aleph': aleph.replicon_name}
 
 
 def copy_chunk(fh_in: typing.IO, out: str, start: int, stop: int) -> None:
@@ -46,48 +71,103 @@ def copy_chunk(fh_in: typing.IO, out: str, start: int, stop: int) -> None:
     :param start: the position to start the copy
     :param stop: the position to end the copy
     """
-    chunk_size = 1024
-    fh_in.seek(start)
-    with open(out, 'w') as f_out:
-        for start in range(start, stop + 1, chunk_size):
-            read_size = min((stop - start), chunk_size)
-            content = fh_in.read(read_size)
-            f_out.write(content)
+    copy_chunks(fh_in, out, [(start, stop)])
 
 
-def split(seq_index: dict[str: tuple[int, int]], genome_path: str, outdir: str = '.') -> list[str]:
+def copy_chunks(fh_in: typing.IO, out: str, chunks: list[tuple[int, int]]) -> None:
     """
-    split a file with different replicons in gembase format
+    Copy several [start, stop[ ranges of fh_in into out, in the given order.
+
+    Several ranges (instead of one) is what allows a replicon whose sequences are
+    **not contiguous** in the input file to be written correctly — an aleph
+    dataset carries the position in the accession and is not guaranteed to be
+    sorted by replicon. For a contiguous replicon the result is byte-identical to
+    copying the single enclosing range.
+
+    :param fh_in: the source file
+    :type fh_in: file like object
+    :param out: the destination file name
+    :param chunks: the (start, stop) positions to copy
+    """
+    chunk_size = 1024
+    with open(out, 'w') as f_out:
+        for start, stop in chunks:
+            fh_in.seek(start)
+            remaining = stop - start
+            while remaining > 0:
+                content = fh_in.read(min(remaining, chunk_size))
+                if not content:
+                    break
+                remaining -= len(content)
+                f_out.write(content)
+
+
+def group_by_replicon(seq_index: dict[str: tuple[int, int]],
+                      db_type: str = 'gembase') -> dict[str: list[tuple[int, int]]]:
+    """
+    Group the indexed sequences by the replicon they belong to.
+
+    :param seq_index: the sequences index (see :func:`index_seq`)
+    :type seq_index: dict [str seq_id] : (int start, int stop)
+    :param db_type: the naming scheme the sequence ids follow, a key of
+                    :data:`REPLICON_NAME` ('gembase' or 'aleph')
+    :return: replicon name -> the ordered (start, stop) ranges of its sequences,
+             in first-occurrence order of the replicons
+    :raise KeyError: if db_type is not supported
+    """
+    replicon_name = REPLICON_NAME[db_type]
+    replicons = OrderedDict()
+    for seq_id, (start, stop) in seq_index.items():
+        replicons.setdefault(replicon_name(seq_id), []).append((start, stop))
+    return replicons
+
+
+def split(seq_index: dict[str: tuple[int, int]], genome_path: str, outdir: str = '.',
+          db_type: str = 'gembase') -> list[str]:
+    """
+    split a file with different replicons (in gembase or aleph format)
     in several files with one replicon per file
 
     :seq_index: the sequences index
     :type seq_index: dict [str seq_id] : (int start, int stop)
     :param str genome_path: the path to the file to split
     :param str outdir: the path of the directory where to write the replicons
+    :param str db_type: the naming scheme the sequence ids follow ('gembase' or
+                        'aleph'); it decides how a replicon name is derived
     :return: the list of created replicons files
     :rtype: list of string
     """
-    def grp_replicon(line: str) -> str:
-        """
-        in gembase the identifier of fasta sequence follows the following schema:
-        <replicon-name>_<seq-name> with eventually '_' inside the <replicon_name>
-        but not in the <seq-name>.
-        so grp_replicon allow to group sequences belonging to the same replicon.
-        """
-        return "_".join(line.split('_')[: -1])
-
-
     all_seq_files = []
     with open(genome_path, 'r') as fh_in:
-        for rep_name, seq_ids in groupby(seq_index.keys(), key=grp_replicon):
-            seqs_ids = [id_ for id_ in seq_ids]
+        for rep_name, chunks in group_by_replicon(seq_index, db_type=db_type).items():
             seq_file = os.path.normpath(os.path.join(outdir, f"{rep_name}.fasta"))
-            start = seq_index[seqs_ids[0]][0]
-            stop = seq_index[seqs_ids[-1]][1]
             _log.info(f"Writing replicon {seq_file}")
-            copy_chunk(fh_in, seq_file, start, stop)
+            copy_chunks(fh_in, seq_file, chunks)
             all_seq_files.append(seq_file)
     return all_seq_files
+
+
+def detect_db_type(genome_path: str) -> str:
+    """
+    Decide which naming scheme the sequence ids of ``genome_path`` follow.
+
+    :param genome_path: the path to the file to split
+    :return: 'aleph' if the headers match the aleph accession scheme, 'gembase'
+             otherwise (the historical assumption of this tool)
+    :raise SystemExit: if the headers follow the RETIRED aleph grammar — splitting
+                       those on '_' would silently invent replicons
+    """
+    if aleph.looks_like_aleph(genome_path):
+        return 'aleph'
+    if aleph.looks_like_legacy_aleph(genome_path):
+        msg = (f"The file '{genome_path}' headers follow the RETIRED aleph "
+               f"{aleph.LEGACY_SCHEME_VERSION} accession scheme; this MacSyFinder supports aleph "
+               f"{aleph.SCHEME_VERSION} (e.g. '{aleph.GOLDEN_ACCESSION}'). Splitting these ids as "
+               f"'gembase' would silently produce wrong replicons. Rebuild the file from a "
+               f"{aleph.SCHEME_VERSION} database.")
+        _log.critical(msg)
+        sys.exit(f"macsysplit: {msg} Run Aborted.")
+    return 'gembase'
 
 
 def index_seq(genome_path: str) -> dict[str: tuple[int, int]]:
@@ -131,13 +211,22 @@ def parse_args(args: list[str]) -> argparse.Namespace:
     :rtype: a :class:`argparse.Namespace` object.
     """
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter,
-                                     description="Split a gembase protein file in several files, one per replicon.")
+                                     description="Split a gembase or aleph protein file in several files, "
+                                                 "one per replicon.")
     parser.add_argument('genome_path',
-                        help='Path to the genomes file (in gembase format), eg : path/to/file.fst or file.fst')
+                        help='Path to the genomes file (in gembase or aleph format), '
+                             'eg : path/to/file.fst or file.fst')
 
     parser.add_argument('-o', '--outdir',
                         default='.',
                         help='The path to the directory where to write the chunks.')
+    parser.add_argument('--db-type',
+                        choices=['auto', 'gembase', 'aleph'],
+                        default='auto',
+                        help='The naming scheme the sequence identifiers follow, which decides how the '
+                             'replicon name is derived: "gembase" splits on the last "_", "aleph" on the '
+                             '"~"-levels of a lab in-house aleph accession. '
+                             'By default ("auto") it is detected from the headers.')
     parser.add_argument("--mute",
                         action='store_true',
                         default=False,
@@ -162,8 +251,9 @@ def main(args: list[str] | None = None, log_level: int | str | None = None):
     """
     main entry point to macsy_gembase_split
 
-        1. index the gembase file to identify start/end of each replicon
-        2. use this information to split gembase in several files one per replicon
+        1. index the file to identify start/end of each sequence
+        2. resolve which naming scheme the ids follow (--db-type, 'auto' by default)
+        3. use this information to split the file in several files one per replicon
 
     :param args: the arguments passed on the command line
     :type args: list of str
@@ -214,8 +304,13 @@ def main(args: list[str] | None = None, log_level: int | str | None = None):
         # used by unit tests to mute or unmute logs
         macsypy.logger_set_level(log_level)
 
+    db_type = parsed_args.db_type
+    if db_type == 'auto':
+        db_type = detect_db_type(parsed_args.genome_path)
+        _log.info(f"Detected '{db_type}' sequence identifiers in {parsed_args.genome_path}")
+
     idx = index_seq(parsed_args.genome_path)
-    replicon_names = split(idx, parsed_args.genome_path, outdir=parsed_args.outdir)
+    replicon_names = split(idx, parsed_args.genome_path, outdir=parsed_args.outdir, db_type=db_type)
     print(' '.join(replicon_names))
 
 

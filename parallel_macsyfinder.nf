@@ -126,8 +126,8 @@ if (params.profile){
 
 if (!params['db-type']){
     throw new Exception("The option '--db-type' is mandatory.")
-} else if (!params['db-type'] in ['gembase', 'ordered_replicon', 'unordered']) {
-    throw new Exception("The option '--db-type' accept only 'gembase', 'ordered_replicon', 'unordered' as value: get '${params['db-type']}'")
+} else if (!(params['db-type'] in ['gembase', 'ordered_replicon', 'unordered', 'aleph'])) {
+    throw new Exception("The option '--db-type' accept only 'gembase', 'ordered_replicon', 'unordered', 'aleph' as value: get '${params['db-type']}'")
 }
 
 if (! params['sequence-db'] and ! params['cfg-file']){
@@ -137,7 +137,7 @@ if (! params['models'] and ! params['cfg-file']){
     throw new Exception("The option '--models' is mandatory.");
 }
 
-if ( params['db-type'] != 'gembase' && ! params['outdir'] ){
+if ( !(params['db-type'] in ['gembase', 'aleph']) && ! params['outdir'] ){
     throw new Exception("The option 'outdir' is mandatory if db-type = '${params['db-type']}''")
 }
 
@@ -145,26 +145,26 @@ sequence_db = file(sequence_db)
 
 if( params.outdir ){
     outdir = params.outdir
-} else if ( params['db-type'] == 'gembase' ){
+} else if ( params['db-type'] in ['gembase', 'aleph'] ){
     outdir = "merged_macsyfinder_results_${sequence_db.baseName}"
 } else {
-    throw new Exception("The option 'outdir' is manadatory if db-type != 'gembase'")
+    throw new Exception("The option 'outdir' is manadatory if db-type is neither 'gembase' nor 'aleph'")
 }
 
 /****************************************
  *           The workflow               *
  ****************************************/
 
-// split the gembase file in replicon files
+// split a multi-replicon file (gembase or aleph ids) in replicon files
 process split{
 
     input:
-        path gembase
+        path multi_replicon_file
     output:
-        path "split_gembase/*.fasta"
+        path "split_replicons/*.fasta"
     script:
         """
-        macsysplit --mute --outdir split_gembase ${gembase}
+        macsysplit --mute --outdir split_replicons ${multi_replicon_file}
         """
 }
 
@@ -233,9 +233,10 @@ process merge_results{
 
 workflow {
 
-    if( params['db-type'] == 'gembase' ){
-        gembase = Channel.fromPath(sequence_db)
-        replicons = split(gembase)
+    if( params['db-type'] in ['gembase', 'aleph'] ){
+        // macsysplit detects the id scheme itself (gembase / aleph)
+        multi_replicon_file = Channel.fromPath(sequence_db)
+        replicons = split(multi_replicon_file)
     } else {
         if( params['sequence-db'].contains(',') ){
             paths = params['sequence-db'].tokenize(',')

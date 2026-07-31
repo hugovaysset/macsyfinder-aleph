@@ -68,6 +68,22 @@ from macsypy.serialization import (TxtSystemSerializer, TxtLikelySystemSerialize
 
 _log = colorlog.getLogger('macsypy')
 
+#: db_types that are silently upgraded to 'aleph' when the sequence-db headers
+#: match the aleph accession scheme (:func:`macsypy.aleph.looks_like_aleph`).
+#: Only the ones that would *mis-parse* an aleph id are listed: 'gembase' splits
+#: on the last '_' (inside the assembly accession) and 'ordered_replicon' takes
+#: the whole file as one replicon with fasta-rank positions. 'unordered' derives
+#: no replicon and no position from an id, so an explicit --db-type unordered is
+#: left alone. See docs/ALEPH_MAINTENANCE.md.
+AUTODETECT_ALEPH_FROM = ('gembase', 'ordered_replicon')
+
+#: db_types for which a sequence-db still carrying the RETIRED aleph grammar
+#: (:func:`macsypy.aleph.looks_like_legacy_aleph`) is refused instead of parsed:
+#: 'aleph' (the current parser would raise on its feature level) and 'gembase'
+#: (it would mis-split those ids into invented replicons). The id-agnostic
+#: db_types are unaffected and keep working on such a file.
+REFUSE_LEGACY_ALEPH_FOR = ('aleph', 'gembase')
+
 
 def alarm_handler(signum: signal.Signals, frame) -> None:
     """
@@ -194,9 +210,11 @@ If the name 'all' is in the list of models, all models from the family will be s
 "gembase" to a set of replicons where sequence identifiers
 	follow this convention: ">RepliconName_SequenceID".
 "aleph" to a set of replicons whose identifiers follow the lab in-house aleph
-	v2.4 accession scheme (~-separated; replicon = first four levels, on-contig
-	position = feature_idx). Autodetected from headers when --db-type is gembase
-	or unset.
+	v2.5 accession scheme, e.g. GTDB~B~GCF_043575855~001~00050
+	(~-separated; replicon = first four levels, on-contig position = feature_idx).
+	Autodetected from the headers when --db-type is "gembase" or
+	"ordered_replicon" (both would mis-parse those ids); an explicit
+	"unordered" is honoured.
 (required unless --previous-run is set)
 ''')
 
@@ -1199,17 +1217,34 @@ def main(args: list[str] | None = None,
     _log.info(get_version_message())
     _log.info(f"command used: {' '.join(sys.argv)}")
 
-    ##########################################################
-    # autodetect the lab in-house 'aleph' accession scheme   #
-    # (headers matching the aleph ACC_RE -> switch db_type). #
-    # Explicit --db-type aleph short-circuits. A real schema #
-    # check keeps genuine gembase input from being upgraded. #
-    ##########################################################
-    if config.db_type() not in (None, 'aleph') and config.sequence_db():
-        if aleph.looks_like_aleph(config.sequence_db()):
+    ###########################################################
+    # autodetect the lab in-house 'aleph' accession scheme    #
+    # (headers matching the aleph ACC_RE -> switch db_type).  #
+    # Only the db_types that would *mis-parse* an aleph id    #
+    # are upgraded: 'gembase' (splits on the last '_', which  #
+    # in v2.5 sits inside the assembly accession) and         #
+    # 'ordered_replicon' (one replicon for the whole file,    #
+    # positions = fasta rank). 'unordered' claims no position #
+    # at all, so an explicit --db-type unordered is honoured. #
+    # A real schema check keeps genuine gembase input from    #
+    # being upgraded; a stale (retired-scheme) sequence-db is #
+    # refused, since gembase would mis-split it rather than   #
+    # reject it.                                              #
+    ###########################################################
+    if config.sequence_db():
+        if config.db_type() in AUTODETECT_ALEPH_FROM and aleph.looks_like_aleph(config.sequence_db()):
             logger.warning(f"Sequence-db headers match the aleph accession scheme; "
                            f"overriding db_type '{config.db_type()}' -> 'aleph'.")
             config._set_db_type('aleph')
+        elif config.db_type() in REFUSE_LEGACY_ALEPH_FOR and aleph.looks_like_legacy_aleph(config.sequence_db()):
+            msg = (f"The sequence-db '{config.sequence_db()}' headers follow the RETIRED aleph "
+                   f"{aleph.LEGACY_SCHEME_VERSION} accession scheme "
+                   f"(e.g. 'GTDB~B.act.KUBU001~GCF_043575855.C~001.c~p.001.i_00050'); this MacSyFinder "
+                   f"supports aleph {aleph.SCHEME_VERSION} (e.g. '{aleph.GOLDEN_ACCESSION}'). "
+                   f"Parsing these ids as '{config.db_type()}' would silently produce wrong replicons "
+                   f"and positions. Rebuild the sequence-db from a {aleph.SCHEME_VERSION} database.")
+            _log.critical(msg)
+            sys.exit(f"macsyfinder: {msg} Run Aborted.")
 
     ########################################
     # compute which model I have to search #

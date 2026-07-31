@@ -80,15 +80,16 @@ def _get_aleph_replicon_names(genome_path: str) -> list[str]:
     Unlike the gembase variant this does not use ``groupby``: aleph position comes
     from the accession, so the fasta is not assumed sorted / contiguous.
 
+    Headers are read through :func:`macsypy.aleph.iter_seq_ids`, so a gzipped
+    sequence-db (which :class:`macsypy.database.Indexes` accepts) is handled here
+    too.
+
     :param genome_path: path to a fasta whose headers are aleph accessions
     :return: the list of replicon identifiers (first occurrence order)
     """
     replicons = dict()  # ordered set
-    with open(genome_path, 'r') as fh:
-        for line in fh:
-            if line.startswith('>'):
-                seq_id = line.split()[0][1:]
-                replicons[aleph.replicon_name(seq_id)] = None
+    for seq_id in aleph.iter_seq_ids(genome_path):
+        replicons[aleph.replicon_name(seq_id)] = None
     return list(replicons)
 
 

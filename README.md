@@ -18,36 +18,51 @@ MacSyFinder - Detection of macromolecular systems in protein datasets using syst
 
 ---
 
-## Lab fork: `aleph` accession scheme (`2.1.4+aleph.1`)
+## Lab fork: `aleph` accession scheme (`2.1.4+aleph.2`)
 
 This is a fork of upstream MacSyFinder **2.1.4** that adds native support for the
-lab in-house **aleph v2.4** accession scheme, so MacSyFinder — and tools built on
+lab in-house **aleph v2.5** accession scheme, so MacSyFinder — and tools built on
 it (e.g. DefenseFinder) — run directly on aleph `proteins.faa` with no id
 remapping.
 
 An aleph accession is five `~`-separated levels, e.g.
 
 ```
-GTDB~B.act.KUBU001~GCF_043575855.C~001.c~p.001.i_00050
+GTDB~B~GCF_043575855~001~00050          # {db}~{domain}~{assembly}~{replicon_idx}~{feature_idx}
+EUKP~E~EP00083~00056~01000.1000         # ... with the optional .{isoform} suffix
 ```
 
 Gembase assumes `<replicon>_<seqid>` and splits on the last `_`, which mis-parses
-an aleph id (it uses `~` between levels and carries several `_`). This fork adds a
-new **`--db-type aleph`** where:
+an aleph id: in v2.5 that `_` is the one *inside the assembly accession*, so
+`GTDB~B~GCF_043575855~001~00050` reads as replicon `GTDB~B~GCF` — every `GCF_*`
+genome collapsing into one pseudo-replicon. This fork adds a new
+**`--db-type aleph`** where:
 
 - the **replicon (contig)** is the first four `~`-levels
-  (`GTDB~B.act.KUBU001~GCF_043575855.C~001.c`) — the trailing
-  `biotype.isoform.completeness_featureidx` level is ignored for grouping;
+  (`GTDB~B~GCF_043575855~001`) — the trailing `feature_idx[.isoform]` level is
+  ignored for grouping;
 - a protein's **on-contig position** is its `feature_idx` (`00050`), parsed from
   the accession, so results do **not** depend on the fasta being sorted.
+  Alternative isoforms of one locus share a `feature_idx`, hence one position.
 
 `--db-type aleph` can be given explicitly, or MacSyFinder **autodetects** the
 scheme when the sequence-db headers match the aleph regex (a real schema check,
 not the bare presence of `~`, so genuine gembase input is never mis-detected).
+Autodetect only upgrades the db_types that would mis-parse an aleph id —
+`gembase` and `ordered_replicon`; an explicit `--db-type unordered` (which
+derives neither replicon nor position from an id) is honoured. A sequence-db
+still carrying the **retired v2.4** ids is refused with an explicit error rather
+than mis-parsed.
+
+`macsysplit` and `parallel_macsyfinder.nf` accept aleph datasets too: the splitter
+takes `--db-type auto|gembase|aleph` (autodetected by default) and writes one file
+per **contig**, and the pipeline accepts `--db-type aleph`.
 
 All aleph parsing lives in one module, `macsypy/aleph.py` (single source of
-truth). Tests: `tests/test_aleph.py`. Upstream gembase / ordered_replicon /
-unordered behaviour is unchanged.
+truth). Tests: `tests/test_aleph.py` (incl. three isoform-confusion regression
+runs — an alternative isoform shares its locus's `feature_idx`, so it can never
+pass for a second gene of a system) and `tests/test_macsy_gembase_split.py`.
+Upstream gembase / ordered_replicon / unordered behaviour is unchanged.
 
 **The aleph scheme will evolve.** Almost every change is a one- or two-line edit
 inside `macsypy/aleph.py` — see **[`docs/ALEPH_MAINTENANCE.md`](docs/ALEPH_MAINTENANCE.md)**
